@@ -1,19 +1,51 @@
-<HTML>
-  <head>
-	<meta charset="UTF-8">
-    <title>Szentirmai Soma oldala</title> 
-  </head>
-  <body>
-    <h1 style="text-align:center">My side</h1>
-	<ul>
-	<li>Ez</li>
-	<li>Egy</li>
-	<li>Lista</li>
-	</ul>
-	<ul>
-	<li><a href="javateszt.html">Java tesztoldalam</a></li>
-	<li><a href="javascriptprog.html">Javascript függvény</a></li>
-	<li><a href="Google térképem.html">Gúgli Térképem</a></li>
-	</ul>
-  </body>
-</HTML>
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <title>Szentirmai Soma oldala</title>
+
+    <style>
+        .container {
+            display: flex;
+			justify-content: center;
+            gap: 50px;
+			width: 500px;
+            margin: 0 auto;
+			
+            border: 3px solid black;
+			border-radius: 10px;
+			box-shadow: 0 4px 10px rgba(0,0,0,0.3);
+            padding: 20px;
+            background-color: #52A2E3 ;
+        }
+    </style>
+</head>
+
+<body>
+
+<h1 style="text-align:center">My side</h1>
+
+    <div class="container">
+
+        <div>
+            <h2>Lista</h2>
+            <ul>
+                <li>Ez</li>
+                <li>Egy</li>
+                <li>Lista</li>
+            </ul>
+        </div>
+
+        <div>
+            <h2>Linkek</h2>
+            <ul>
+                <li><a href="javateszt.html">Java tesztoldalam</a></li>
+                <li><a href="javascriptprog.html">Javascript függvény</a></li>
+                <li><a href="Google térképem.html">Gúgli Térképem</a></li>
+            </ul>
+        </div>
+
+    </div>
+
+</body>
+</html>

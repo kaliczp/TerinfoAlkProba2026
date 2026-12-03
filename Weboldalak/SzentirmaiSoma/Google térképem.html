@@ -1,16 +1,18 @@
 <!DOCTYPE html>
 <html>
 <head>
-    <meta charset="UTF-8">
-    <title>Google Térkép</title>
+<meta charset="UTF-8">
+<title>Google Térkép</title>
+
 <style>
-	#map {
-    margin: 0 auto;
-    height: 600px;
-    width: 90%;
-    border: 3px solid black;
-    border-radius: 10px;
-    box-shadow: 0 4px 10px rgba(0,0,0,0.3);}
+#map {
+  margin: 0 auto;
+  height: 600px;
+  width: 90%;
+  border: 3px solid black;
+  border-radius: 10px;
+  box-shadow: 0 4px 10px rgba(0,0,0,0.3);
+}
 </style>
 </head>
 <body>
@@ -21,39 +23,83 @@
 
 <script>
 async function initMap() {
-    const { Map } = await google.maps.importLibrary("maps");
-    const { AdvancedMarkerElement } = await google.maps.importLibrary("marker");
+  const { Map } = await google.maps.importLibrary("maps");
+  const { AdvancedMarkerElement } = await google.maps.importLibrary("marker");
 
-    const map = new Map(document.getElementById("map"), {
-        center: {
-            lat: 47.4968478,
-            lng: 19.0696438
-        },
-        zoom: 10,
-        mapId: "DEMO_MAP_ID"
-    });
+  const map = new Map(document.getElementById("map"), {
+    center: {
+      lat: 47.4975,
+      lng: 19.0685
+    },
+    zoom: 17,
+    mapId: "DEMO_MAP_ID"
+  });
 
-    const heart = document.createElement("div");
-    heart.innerHTML = "❤️";
-    heart.style.fontSize = "32px";
+  const heart = document.createElement("div");
+  heart.innerHTML = "❤️";
+  heart.style.fontSize = "32px";
 
-    new AdvancedMarkerElement({
-        map,
-        position: {
-            lat: 47.4968772,
-            lng: 19.07044
-        },
-        content: heart
-    });
+  const start = {
+    lat: 47.4968772,
+    lng: 19.07044
+  };
+
+  new AdvancedMarkerElement({
+    map,
+    position: start,
+    content: heart
+  });
+
+  const destination = {
+    lat: 47.4982918,
+    lng: 19.0665026
+  };
+
+  new AdvancedMarkerElement({
+    map,
+    position: destination
+  });
+
+const routePath = [
+  // ❤️ Blaha Lujza tér
+  { lat: 47.4968772, lng: 19.07044 },
+
+  // Cross the square toward Akácfa utca
+  { lat: 47.49705, lng: 19.07010 },
+  { lat: 47.49720, lng: 19.06960 },
+  { lat: 47.49735, lng: 19.06910 },
+
+  // Akácfa utca
+  { lat: 47.49750, lng: 19.06860 },
+  { lat: 47.49765, lng: 19.06810 },
+  { lat: 47.49780, lng: 19.06770 },
+
+  // Towards Klauzál utca
+  { lat: 47.49795, lng: 19.06730 },
+  { lat: 47.49810, lng: 19.06695 },
+  { lat: 47.49820, lng: 19.06670 },
+
+  // Füge Udvar
+  { lat: 47.4982918, lng: 19.0665026 }
+];
+
+new google.maps.Polyline({
+  path: routePath,
+  strokeColor: "#FF0000",
+  strokeOpacity: 1,
+  strokeWeight: 4,
+  map: map
+});
+
 }
 
 window.initMap = initMap;
 </script>
 
 <script
-    src="https://maps.googleapis.com/maps/api/js?key=AIzaSyAVArAazEVXfc1ihdx-D9mcu_x0GWV_eKg&callback=initMap&libraries=marker"
-    async
-    defer>
+src="https://maps.googleapis.com/maps/api/js?key=AIzaSyAVArAazEVXfc1ihdx-D9mcu_x0GWV_eKg&callback=initMap&libraries=marker"
+async
+defer>
 </script>
 
 </body>
