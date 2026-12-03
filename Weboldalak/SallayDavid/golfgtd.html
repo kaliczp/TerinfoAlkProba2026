@@ -1,0 +1,991 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <style>
+    body { font-family: Arial; text-align: center; background: #1a1a1a; color: white; margin: 0; padding: 10px; }
+    canvas { border: 3px solid #fff; background: #2c3e50; display: block; margin: 10px auto; }
+    button { padding: 10px 18px; font-size: 16px; margin: 4px; cursor: pointer; background: #28a745; color: white; border: none; border-radius: 5px; user-select: none; }
+    .iranyito { background: #007bff; }
+    .gaz { background: #2c3e50; border: 1px solid #fff; }
+    .fek { background: #c0392b; }
+  </style>
+</head>
+<body>
+
+  <h2>VW Golf GTD - GIS & Geodézia Körpálya</h2>
+  <p>Pontszám: <b id="pont">0</b> | <span id="napszakJelzo">☀️ Nappal</span></p>
+  <canvas id="palya" width="400" height="560"></canvas>
+  
+  <div>
+    <button class="iranyito" onmousedown="hangIndit();balraNyom=true" onmouseup="balraNyom=false" ontouchstart="hangIndit();balraNyom=true" ontouchend="balraNyom=false">⬅ Balra</button>
+    <button class="gaz" onmousedown="hangIndit();gazNyom=true" onmouseup="gazNyom=false" ontouchstart="hangIndit();gazNyom=true" ontouchend="gazNyom=false">⬆ Gáz (Korom)</button>
+    <button class="fek" onmousedown="hangIndit();fekNyom=true" onmouseup="fekNyom=false" ontouchstart="hangIndit();fekNyom=true" ontouchend="fekNyom=false">⬇ Fék</button>
+    <button class="iranyito" onmousedown="hangIndit();jobbraNyom=true" onmouseup="jobbraNyom=false" ontouchstart="hangIndit();jobbraNyom=true" ontouchend="jobbraNyom=false">Jobbra ➡</button>
+  </div>
+  
+  <button id="ujraGomb" onclick="ujJatek()" style="display: none;">Újra játszom</button>
+
+<script>
+const canvas = document.getElementById("palya");
+const ctx = canvas.getContext("2d");
+
+let jatekosX = 0, jatekosYOffset = 0, akadalyok = [], robbanasok = [], koromFelhok = [], langok = [];
+let tajElemek = [], csillagok = [], muholdak = [];
+let pontszam = 0, alapSebesseg = 0.0085;
+let jatekVege = false, utOffset = 0, tavolsagSzamlalo = 0, tajSzamlalo = 0, karambolIdo = 0;
+let balraNyom = false, jobbraNyom = false, gazNyom = false, fekNyom = false;
+let utolsoSzabadSav = 1, kovetkezoTabla = "AutoCAD";
+
+let korPozicio = 0;
+let aktKanyar = 0;
+
+const horizontY = 95, utMagassag = 465, utFentSzel = 66, utLentSzel = 360;
+let audioCtx = null, zajBuffer = null, kovetkezoUtem = 0, gazAllapot = 0, popcornSzamlalo = 0;
+
+for (let i = 0; i < 45; i++) {
+  csillagok.push({
+    x: Math.random() * 400,
+    y: Math.random() * (horizontY - 8),
+    meret: 0.8 + Math.random() * 1.4,
+    villogas: Math.random() * 6.28
+  });
+}
+
+function ejszakaE() {
+  return Math.floor(pontszam / 50) % 2 === 1;
+}
+
+function korpalyaPont(t) {
+  let a = t * Math.PI * 2;
+  let rx = 0.86 * Math.cos(a) + 0.10 * Math.cos(2 * a);
+  let ry = 0.56 * Math.sin(a) + 0.14 * Math.sin(2 * a);
+  return { x: rx, y: ry };
+}
+
+function korpalyaKanyar(t) {
+  let dt = 0.025;
+  let p0 = korpalyaPont((t - dt + 1) % 1);
+  let p1 = korpalyaPont(t);
+  let p2 = korpalyaPont((t + dt) % 1);
+  let v1x = p1.x - p0.x, v1y = p1.y - p0.y;
+  let v2x = p2.x - p1.x, v2y = p2.y - p1.y;
+  let cross = v1x * v2y - v1y * v2x;
+  let nyers = cross * 320;
+  if (Math.abs(nyers) < 0.35) return 0;
+  return Math.max(-1.6, Math.min(1.6, nyers));
+}
+
+function kanyarEltolas(p) {
+  return aktKanyar * 185 * Math.pow(1 - p, 1.5);
+}
+// ÚJ: GNSS / Földmegfigyelő műholdak kezelése és rajzolása az égen
+function muholdakFrissitEsRajzol(ejjel) {
+  // Néha indít egy új műholdat (egyszerre max 2 lehet az égen)
+  if (!jatekVege && muholdak.length < 2 && Math.random() < 0.0045) {
+    let irany = Math.random() < 0.5 ? 1 : -1;
+    muholdak.push({
+      x: irany === 1 ? -35 : 435,
+      y: 16 + Math.random() * 34,
+      vx: irany * (0.45 + Math.random() * 0.45),
+      vy: (Math.random() - 0.5) * 0.08,
+      meret: 0.75 + Math.random() * 0.35,
+      villogas: Math.random() * 6.28
+    });
+  }
+
+  for (let i = 0; i < muholdak.length; i++) {
+    let m = muholdak[i];
+    if (!jatekVege) {
+      m.x += m.vx;
+      m.y += m.vy;
+    }
+    m.villogas += 0.12;
+
+    if (m.x < -60 || m.x > 460) {
+      muholdak.splice(i--, 1);
+      continue;
+    }
+
+    ctx.save();
+    ctx.translate(m.x, m.y);
+    ctx.scale(m.meret, m.meret);
+
+    // Halvány GNSS rádiójel / pásztázó hullámok lefelé
+    let jelFazis = (m.villogas * 4) % 18;
+    ctx.strokeStyle = ejjel ? "rgba(56, 189, 248, 0.35)" : "rgba(255, 255, 255, 0.45)";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.arc(0, 4, 4 + jelFazis * 0.5, 0.25 * Math.PI, 0.75 * Math.PI);
+    ctx.stroke();
+
+    // Bal és jobb oldali napelemtáblák
+    ctx.fillStyle = ejjel ? "#1d4ed8" : "#2563eb";
+    ctx.strokeStyle = "#93c5fd";
+    ctx.lineWidth = 0.8;
+    ctx.fillRect(-20, -3.5, 13, 7);
+    ctx.strokeRect(-20, -3.5, 13, 7);
+    ctx.fillRect(7, -3.5, 13, 7);
+    ctx.strokeRect(7, -3.5, 13, 7);
+
+    // Napelem cella osztások
+    ctx.beginPath();
+    ctx.moveTo(-13.5, -3.5); ctx.lineTo(-13.5, 3.5);
+    ctx.moveTo(13.5, -3.5); ctx.lineTo(13.5, 3.5);
+    ctx.stroke();
+
+    // Tartórúd
+    ctx.strokeStyle = "#cbd5e1";
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(-7, 0); ctx.lineTo(7, 0);
+    ctx.stroke();
+
+    // Műhold központi teste (arany fólia borítás)
+    ctx.fillStyle = "#f59e0b";
+    ctx.fillRect(-4.5, -4.5, 9, 9);
+    ctx.strokeStyle = "#fef08a";
+    ctx.lineWidth = 0.7;
+    ctx.strokeRect(-4.5, -4.5, 9, 9);
+
+    // Parabolatányér alul
+    ctx.fillStyle = "#e2e8f0";
+    ctx.beginPath();
+    ctx.arc(0, 5.5, 3, Math.PI, 0, true);
+    ctx.fill();
+
+    // Villogó helyzetjelző fény a műholdon
+    if (Math.sin(m.villogas) > 0) {
+      ctx.fillStyle = ejjel ? "#4ade80" : "#ef4444";
+      ctx.beginPath();
+      ctx.arc(0, -5.5, 1.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    ctx.restore();
+  }
+}
+
+function eovEsMinimapRajzol(ejjel) {
+  let pt = korpalyaPont(korPozicio);
+
+  let eovY = 662450.0 + pt.x * 1150.0 + jatekosX * 14.5;
+  let eovX = 248320.0 - pt.y * 880.0;
+  let eovZ = 194.5 + Math.sin(korPozicio * Math.PI * 2) * 12.5;
+
+  ctx.save();
+  ctx.fillStyle = ejjel ? "rgba(10, 15, 25, 0.78)" : "rgba(15, 25, 35, 0.68)";
+  ctx.strokeStyle = ejjel ? "#38bdf8" : "#94a3b8";
+  ctx.lineWidth = 1;
+  ctx.fillRect(6, 6, 154, 52);
+  ctx.strokeRect(6, 6, 154, 52);
+
+  ctx.fillStyle = "#38bdf8";
+  ctx.font = "bold 9px monospace";
+  ctx.fillText("EOV (HD72 / EPSG:23700)", 11, 17);
+
+  ctx.fillStyle = "#f8fafc";
+  ctx.font = "10px monospace";
+  ctx.fillText("Y (K): " + eovY.toFixed(2) + " m", 11, 30);
+  ctx.fillText("X (É): " + eovX.toFixed(2) + " m", 11, 42);
+  ctx.fillStyle = "#a3e635";
+  ctx.fillText("Z (Bf): " + eovZ.toFixed(2) + " m", 11, 54);
+  ctx.restore();
+
+  let mapX = 316, mapY = 6, mapW = 78, mapH = 66;
+  ctx.save();
+  ctx.fillStyle = ejjel ? "rgba(10, 15, 25, 0.78)" : "rgba(15, 25, 35, 0.68)";
+  ctx.strokeStyle = ejjel ? "#38bdf8" : "#94a3b8";
+  ctx.lineWidth = 1;
+  ctx.fillRect(mapX, mapY, mapW, mapH);
+  ctx.strokeRect(mapX, mapY, mapW, mapH);
+
+  ctx.strokeStyle = "rgba(148, 163, 184, 0.25)";
+  ctx.beginPath();
+  ctx.moveTo(mapX + mapW / 2, mapY); ctx.lineTo(mapX + mapW / 2, mapY + mapH);
+  ctx.moveTo(mapX, mapY + mapH / 2); ctx.lineTo(mapX + mapW, mapY + mapH / 2);
+  ctx.stroke();
+
+  let cx = mapX + mapW / 2;
+  let cy = mapY + mapH / 2 + 3;
+  let skX = 32, skY = 26;
+
+  ctx.strokeStyle = "#cbd5e1";
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  for (let i = 0; i <= 80; i++) {
+    let p = korpalyaPont(i / 80);
+    let px = cx + p.x * skX;
+    let py = cy + p.y * skY;
+    if (i === 0) ctx.moveTo(px, py);
+    else ctx.lineTo(px, py);
+  }
+  ctx.closePath();
+  ctx.stroke();
+
+  let startP = korpalyaPont(0);
+  ctx.fillStyle = "#ef4444";
+  ctx.fillRect(cx + startP.x * skX - 2, cy + startP.y * skY - 2, 4, 4);
+
+  let jxMap = cx + pt.x * skX;
+  let jyMap = cy + pt.y * skY;
+  ctx.fillStyle = "#facc15";
+  ctx.beginPath();
+  ctx.arc(jxMap, jyMap, 3.5, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.fillStyle = "#94a3b8";
+  ctx.font = "bold 8px Arial";
+  ctx.fillText("F1 GIS KÖRPÁLYA", mapX + 5, mapY + 10);
+  ctx.restore();
+}
+function hangIndit() {
+  const AudioContext = window.AudioContext || window.webkitAudioContext;
+  if (!audioCtx) {
+    audioCtx = new AudioContext();
+    let meret = audioCtx.sampleRate * 2.0;
+    zajBuffer = audioCtx.createBuffer(1, meret, audioCtx.sampleRate);
+    let adat = zajBuffer.getChannelData(0);
+    for (let i = 0; i < meret; i++) adat[i] = Math.random() * 2 - 1;
+    kovetkezoUtem = audioCtx.currentTime;
+  }
+  if (audioCtx.state === "suspended") {
+    audioCtx.resume();
+    kovetkezoUtem = audioCtx.currentTime;
+  }
+}
+
+function popcornDurranas(jx, jy) {
+  if (!audioCtx || jatekVege) return;
+  let ido = audioCtx.currentTime;
+
+  let zaj = audioCtx.createBufferSource(); zaj.buffer = zajBuffer;
+  let szuro = audioCtx.createBiquadFilter(); szuro.type = "bandpass";
+  szuro.frequency.value = 380 + Math.random() * 450; szuro.Q.value = 1.6;
+
+  let gain = audioCtx.createGain();
+  gain.gain.setValueAtTime(0.85, ido);
+  gain.gain.exponentialRampToValueAtTime(0.001, ido + 0.09);
+
+  zaj.connect(szuro); szuro.connect(gain); gain.connect(audioCtx.destination);
+  zaj.start(ido, Math.random()); zaj.stop(ido + 0.1);
+
+  let osc = audioCtx.createOscillator(); let oGain = audioCtx.createGain();
+  osc.type = "triangle";
+  osc.frequency.setValueAtTime(145, ido);
+  osc.frequency.exponentialRampToValueAtTime(32, ido + 0.065);
+  oGain.gain.setValueAtTime(0.65, ido);
+  oGain.gain.exponentialRampToValueAtTime(0.001, ido + 0.07);
+  osc.connect(oGain); oGain.connect(audioCtx.destination);
+  osc.start(ido); osc.stop(ido + 0.075);
+
+  langok.push({ x: jx - 27 + (Math.random() - 0.5) * 8, y: jy - 14, meret: 9 + Math.random() * 8, elet: 1.0 });
+}
+
+function hangFrissites(jx, jy) {
+  if (!audioCtx || jatekVege) return;
+
+  let elozoGaz = gazAllapot;
+  let cel = gazNyom ? 1.0 : (fekNyom ? 0.0 : 0.15);
+  gazAllapot += (cel - gazAllapot) * 0.06;
+
+  if (!gazNyom && gazAllapot > 0.32 && elozoGaz > gazAllapot) {
+    popcornSzamlalo++;
+    if (popcornSzamlalo % 4 === 0 && Math.random() < 0.72) popcornDurranas(jx, jy);
+  } else {
+    popcornSzamlalo = 0;
+  }
+
+  let utemKoz = 0.068 - gazAllapot * 0.042;
+  while (kovetkezoUtem < audioCtx.currentTime + 0.1) {
+    let ido = kovetkezoUtem;
+    let osc = audioCtx.createOscillator(); let gain = audioCtx.createGain();
+    osc.type = "triangle";
+    osc.frequency.setValueAtTime(58 + gazAllapot * 62, ido);
+    osc.frequency.exponentialRampToValueAtTime(24, ido + 0.055);
+    gain.gain.setValueAtTime(0.5 + gazAllapot * 0.25, ido);
+    gain.gain.exponentialRampToValueAtTime(0.001, ido + 0.06);
+    osc.connect(gain); gain.connect(audioCtx.destination);
+    osc.start(ido); osc.stop(ido + 0.065);
+
+    if (gazAllapot > 0.2) {
+      let zaj = audioCtx.createBufferSource(); zaj.buffer = zajBuffer;
+      let szuro = audioCtx.createBiquadFilter(); szuro.type = "bandpass";
+      szuro.frequency.value = 300 + gazAllapot * 500; szuro.Q.value = 5;
+      let zGain = audioCtx.createGain();
+      zGain.gain.setValueAtTime(gazAllapot * 0.28, ido);
+      zGain.gain.exponentialRampToValueAtTime(0.001, ido + 0.05);
+      zaj.connect(szuro); szuro.connect(zGain); zGain.connect(audioCtx.destination);
+      zaj.start(ido, Math.random()); zaj.stop(ido + 0.055);
+    }
+
+    let dadogas = gazAllapot < 0.3 ? (Math.random() - 0.5) * 0.018 : 0;
+    kovetkezoUtem += Math.max(0.022, utemKoz + dadogas);
+  }
+}
+
+function robbanasHang() {
+  if (!audioCtx) return;
+  let zaj = audioCtx.createBufferSource(); zaj.buffer = zajBuffer;
+  let szuro = audioCtx.createBiquadFilter(); szuro.type = "lowpass";
+  szuro.frequency.setValueAtTime(600, audioCtx.currentTime);
+  szuro.frequency.exponentialRampToValueAtTime(35, audioCtx.currentTime + 1.2);
+  let gain = audioCtx.createGain();
+  gain.gain.setValueAtTime(0.85, audioCtx.currentTime);
+  gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 1.2);
+  zaj.connect(szuro); szuro.connect(gain); gain.connect(audioCtx.destination);
+  zaj.start();
+}
+
+document.addEventListener("keydown", e => {
+  hangIndit();
+  if (e.key === "ArrowLeft") balraNyom = true;
+  if (e.key === "ArrowRight") jobbraNyom = true;
+  if (e.key === "ArrowUp") gazNyom = true;
+  if (e.key === "ArrowDown") fekNyom = true;
+});
+document.addEventListener("keyup", e => {
+  if (e.key === "ArrowLeft") balraNyom = false;
+  if (e.key === "ArrowRight") jobbraNyom = false;
+  if (e.key === "ArrowUp") gazNyom = false;
+  if (e.key === "ArrowDown") fekNyom = false;
+});
+function ujJatek() {
+  hangIndit();
+  jatekosX = 0; jatekosYOffset = 0; akadalyok = []; robbanasok = []; koromFelhok = []; langok = []; tajElemek = []; muholdak = [];
+  pontszam = 0; alapSebesseg = 0.0085; jatekVege = false; tavolsagSzamlalo = 0.58; tajSzamlalo = 0.2; karambolIdo = 0; gazAllapot = 0;
+  utolsoSzabadSav = 1; kovetkezoTabla = "AutoCAD";
+  korPozicio = 0; aktKanyar = 0;
+  // Induláskor rögtön elindítunk 1 műholdat, hogy hamar lásd az égen
+  muholdak.push({ x: 30, y: 26, vx: 0.55, vy: 0.03, meret: 0.9, villogas: 0 });
+  if (audioCtx) kovetkezoUtem = audioCtx.currentTime;
+  document.getElementById("pont").innerText = "0";
+  document.getElementById("napszakJelzo").innerText = "☀️ Nappal";
+  document.getElementById("ujraGomb").style.display = "none";
+  jatekCiklus();
+}
+
+function tajElemKeszit() {
+  let oldal = Math.random() < 0.5 ? -1 : 1;
+  let r = Math.random();
+  let extraTipus = "semmi";
+  let tablaNev = "";
+
+  if (r < 0.28) {
+    extraTipus = "tabla";
+    tablaNev = kovetkezoTabla;
+    kovetkezoTabla = (kovetkezoTabla === "AutoCAD") ? "QGIS" : "AutoCAD";
+  } else if (r < 0.56) {
+    extraTipus = Math.random() < 0.5 ? "meroallomas" : "gnss";
+  } else if (r < 0.78) {
+    extraTipus = "haz";
+  }
+
+  let hazSzinek = ["#e67e22", "#ecf0f1", "#f1c40f", "#d35400", "#bdc3c7"];
+  tajElemek.push({
+    oldal: oldal, z: 0.01, extraTipus: extraTipus, tablaNev: tablaNev,
+    hazSzin: hazSzinek[Math.floor(Math.random() * hazSzinek.length)],
+    tavolsagSzorzo: 1.48 + Math.random() * 0.22
+  });
+}
+
+function tajElemRajzol(t, ejjel) {
+  let p = Math.pow(t.z, 1.25);
+  let y = horizontY + p * utMagassag;
+  let aktUt = utFentSzel + p * (utLentSzel - utFentSzel);
+  let utKozepX = 200 + kanyarEltolas(p);
+  let x = utKozepX + t.oldal * (aktUt / 2) * t.tavolsagSzorzo;
+  let meret = 14 + p * 78;
+
+  if (t.extraTipus === "haz") {
+    let hx = x + t.oldal * (meret * 1.15);
+    let hSzel = meret * 1.85;
+    let hMag = meret * 1.45;
+    
+    ctx.fillStyle = ejjel ? "#2c3e50" : t.hazSzin;
+    ctx.fillRect(hx - hSzel / 2, y - hMag, hSzel, hMag);
+
+    ctx.fillStyle = ejjel ? "#1a252f" : "#802000";
+    ctx.beginPath();
+    ctx.moveTo(hx - hSzel * 0.58, y - hMag); 
+    ctx.lineTo(hx, y - hMag * 1.45); 
+    ctx.lineTo(hx + hSzel * 0.58, y - hMag);
+    ctx.fill();
+
+    ctx.fillStyle = ejjel ? "#f1c40f" : "#34495e";
+    ctx.fillRect(hx - hSzel * 0.3, y - hMag * 0.72, hSzel * 0.22, hMag * 0.25);
+    ctx.fillRect(hx + hSzel * 0.08, y - hMag * 0.72, hSzel * 0.22, hMag * 0.25);
+  }
+
+  if (t.extraTipus === "tabla") {
+    let tx = x + t.oldal * (meret * 0.95);
+    let tSzel = meret * 1.55;
+    let tMag = meret * 0.75;
+    let oszlopMag = meret * 0.9;
+
+    ctx.fillStyle = "#7f8c8d";
+    ctx.fillRect(tx - tSzel * 0.32, y - oszlopMag, meret * 0.08, oszlopMag);
+    ctx.fillRect(tx + tSzel * 0.24, y - oszlopMag, meret * 0.08, oszlopMag);
+
+    let isAutoCAD = t.tablaNev === "AutoCAD";
+    ctx.fillStyle = isAutoCAD ? "#2d1418" : "#143d1e";
+    ctx.strokeStyle = isAutoCAD ? "#e51937" : "#589632";
+    ctx.lineWidth = Math.max(1.5, meret * 0.05);
+
+    ctx.fillRect(tx - tSzel / 2, y - oszlopMag - tMag, tSzel, tMag);
+    ctx.strokeRect(tx - tSzel / 2, y - oszlopMag - tMag, tSzel, tMag);
+
+    if (meret > 22) {
+      ctx.fillStyle = isAutoCAD ? "#e51937" : "#93b023";
+      ctx.fillRect(tx - tSzel * 0.42, y - oszlopMag - tMag * 0.75, tMag * 0.45, tMag * 0.45);
+
+      ctx.fillStyle = "#ffffff";
+      ctx.font = "bold " + Math.max(8, Math.round(meret * 0.23)) + "px Arial";
+      ctx.textAlign = "center";
+      ctx.fillText(t.tablaNev, tx + tSzel * 0.12, y - oszlopMag - tMag * 0.42);
+      ctx.textAlign = "start";
+    }
+  }
+
+  if (t.extraTipus === "meroallomas" || t.extraTipus === "gnss") {
+    let gx = x - t.oldal * (meret * 0.38);
+    let allvanyMag = meret * 0.48;
+
+    ctx.strokeStyle = "#f1c40f";
+    ctx.lineWidth = Math.max(1.2, meret * 0.035);
+    ctx.beginPath();
+    ctx.moveTo(gx, y - allvanyMag); ctx.lineTo(gx - meret * 0.16, y);
+    ctx.moveTo(gx, y - allvanyMag); ctx.lineTo(gx + meret * 0.16, y);
+    ctx.moveTo(gx, y - allvanyMag); ctx.lineTo(gx, y - meret * 0.04);
+    ctx.stroke();
+
+    if (t.extraTipus === "meroallomas") {
+      ctx.fillStyle = "#f39c12";
+      ctx.fillRect(gx - meret * 0.08, y - allvanyMag - meret * 0.16, meret * 0.16, meret * 0.16);
+      ctx.fillStyle = "#111";
+      ctx.beginPath(); ctx.arc(gx, y - allvanyMag - meret * 0.08, meret * 0.045, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = "#ff0000";
+      ctx.fillRect(gx - meret * 0.015, y - allvanyMag - meret * 0.095, meret * 0.03, meret * 0.03);
+    } else {
+      ctx.strokeStyle = "#ecf0f1";
+      ctx.lineWidth = Math.max(1.5, meret * 0.03);
+      ctx.beginPath();
+      ctx.moveTo(gx, y - allvanyMag); ctx.lineTo(gx, y - allvanyMag - meret * 0.24);
+      ctx.stroke();
+
+      ctx.fillStyle = "#ffffff";
+      ctx.beginPath();
+      ctx.arc(gx, y - allvanyMag - meret * 0.27, meret * 0.09, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "#e67e22";
+      ctx.fillRect(gx - meret * 0.085, y - allvanyMag - meret * 0.28, meret * 0.17, meret * 0.04);
+    }
+
+    let ex = gx - t.oldal * (meret * 0.24);
+    ctx.fillStyle = "#1f2d3d";
+    ctx.fillRect(ex - meret * 0.05, y - meret * 0.25, meret * 0.10, meret * 0.25);
+    ctx.fillStyle = "#ccff00";
+    ctx.fillRect(ex - meret * 0.065, y - meret * 0.46, meret * 0.13, meret * 0.22);
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(ex - meret * 0.065, y - meret * 0.36, meret * 0.13, meret * 0.04);
+    ctx.fillStyle = "#f5cba7";
+    ctx.beginPath(); ctx.arc(ex, y - meret * 0.52, meret * 0.055, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = "#f1c40f";
+    ctx.beginPath(); ctx.arc(ex, y - meret * 0.54, meret * 0.06, Math.PI, 0); ctx.fill();
+  }
+
+  ctx.fillStyle = ejjel ? "#1e130c" : "#5d4037";
+  ctx.fillRect(x - meret * 0.1, y - meret * 0.45, meret * 0.2, meret * 0.45);
+
+  ctx.fillStyle = ejjel ? "#0b2e13" : "#1e8449";
+  ctx.beginPath();
+  ctx.arc(x, y - meret * 0.65, meret * 0.42, 0, Math.PI * 2);
+  ctx.arc(x - meret * 0.22, y - meret * 0.52, meret * 0.3, 0, Math.PI * 2);
+  ctx.arc(x + meret * 0.22, y - meret * 0.52, meret * 0.3, 0, Math.PI * 2);
+  ctx.fill();
+}
+function kornyezetRajzol(aktSeb) {
+  let ejjel = ejszakaE();
+  document.getElementById("napszakJelzo").innerText = ejjel ? "🌙 Éjszaka (Közvilágítás BE)" : "☀️ Nappal";
+
+  ctx.fillStyle = ejjel ? "#090d16" : "#5dade2";
+  ctx.fillRect(0, 0, 400, horizontY);
+
+  if (ejjel) {
+    for (let i = 0; i < csillagok.length; i++) {
+      let c = csillagok[i];
+      c.villogas += 0.05;
+      ctx.globalAlpha = 0.5 + Math.sin(c.villogas) * 0.45;
+      ctx.fillStyle = "#ffffff";
+      ctx.beginPath(); ctx.arc(c.x, c.y, c.meret, 0, 7); ctx.fill();
+    }
+    ctx.globalAlpha = 1.0;
+  }
+
+  // Műholdak rajzolása az égen (a hegyek mögött / felett)
+  muholdakFrissitEsRajzol(ejjel);
+
+  let hegyShift = -aktKanyar * 24;
+  ctx.fillStyle = ejjel ? "#0d131f" : "#546e7a";
+  ctx.beginPath();
+  ctx.moveTo(0, horizontY);
+  ctx.lineTo(55 + hegyShift, horizontY - 58);
+  ctx.lineTo(130 + hegyShift, horizontY - 22);
+  ctx.lineTo(220 + hegyShift, horizontY - 68);
+  ctx.lineTo(310 + hegyShift, horizontY - 28);
+  ctx.lineTo(375 + hegyShift, horizontY - 52);
+  ctx.lineTo(400, horizontY - 20);
+  ctx.lineTo(400, horizontY);
+  ctx.fill();
+
+  ctx.fillStyle = ejjel ? "#334155" : "#ecf0f1";
+  ctx.beginPath();
+  ctx.moveTo(55 + hegyShift, horizontY - 58); ctx.lineTo(40 + hegyShift, horizontY - 42); ctx.lineTo(68 + hegyShift, horizontY - 44); ctx.fill();
+  ctx.beginPath();
+  ctx.moveTo(220 + hegyShift, horizontY - 68); ctx.lineTo(198 + hegyShift, horizontY - 46); ctx.lineTo(240 + hegyShift, horizontY - 48); ctx.fill();
+
+  ctx.fillStyle = ejjel ? "#111827" : "#34495e";
+  ctx.beginPath();
+  ctx.moveTo(0, horizontY); ctx.lineTo(95 + hegyShift * 1.4, horizontY - 36); ctx.lineTo(175 + hegyShift * 1.4, horizontY - 10);
+  ctx.lineTo(280 + hegyShift * 1.4, horizontY - 42); ctx.lineTo(400, horizontY); ctx.fill();
+
+  ctx.fillStyle = ejjel ? "#0e2918" : "#27ae60";
+  ctx.fillRect(0, horizontY, 400, utMagassag);
+
+  if (!jatekVege) utOffset = (utOffset + aktSeb * 14) % 1;
+
+  const szegmensek = 28;
+  for (let i = 0; i < szegmensek; i++) {
+    let p1 = Math.pow(i / szegmensek, 1.25);
+    let p2 = Math.pow((i + 1) / szegmensek, 1.25);
+
+    let y1 = horizontY + p1 * utMagassag;
+    let y2 = horizontY + p2 * utMagassag;
+    let s1 = utFentSzel + p1 * (utLentSzel - utFentSzel);
+    let s2 = utFentSzel + p2 * (utLentSzel - utFentSzel);
+    let cx1 = 200 + kanyarEltolas(p1);
+    let cx2 = 200 + kanyarEltolas(p2);
+
+    ctx.fillStyle = ejjel ? "#1c1c1c" : "#333333";
+    ctx.beginPath();
+    ctx.moveTo(cx1 - s1 / 2, y1);
+    ctx.lineTo(cx1 + s1 / 2, y1);
+    ctx.lineTo(cx2 + s2 / 2, y2 + 0.8);
+    ctx.lineTo(cx2 - s2 / 2, y2 + 0.8);
+    ctx.fill();
+
+    let szakaszIndex = Math.floor((i / 2 + utOffset) % 2);
+    if (Math.abs(aktKanyar) > 0.25) {
+      ctx.fillStyle = szakaszIndex === 0 ? (ejjel ? "#991b1b" : "#ef4444") : (ejjel ? "#cbd5e1" : "#ffffff");
+      let kw1 = 2 + p1 * 7;
+      ctx.fillRect(cx1 - s1 / 2 - kw1, y1, kw1, (y2 - y1) + 1);
+      ctx.fillRect(cx1 + s1 / 2, y1, kw1, (y2 - y1) + 1);
+    }
+
+    ctx.strokeStyle = ejjel ? "#95a5a6" : "#ffffff";
+    ctx.lineWidth = 1.5 + p1 * 2;
+    ctx.beginPath();
+    ctx.moveTo(cx1 - s1 / 2, y1); ctx.lineTo(cx2 - s2 / 2, y2);
+    ctx.moveTo(cx1 + s1 / 2, y1); ctx.lineTo(cx2 + s2 / 2, y2);
+    ctx.stroke();
+  }
+
+  ctx.strokeStyle = ejjel ? "#bdc3c7" : "#ffffff";
+  for (let i = 0; i < 14; i++) {
+    let p1 = Math.pow((i + utOffset) / 14, 1.25);
+    let p2 = Math.pow(Math.min(1, (i + 0.5 + utOffset) / 14), 1.25);
+    let y1 = horizontY + p1 * utMagassag, y2 = horizontY + p2 * utMagassag;
+    let s1 = utFentSzel + p1 * (utLentSzel - utFentSzel), s2 = utFentSzel + p2 * (utLentSzel - utFentSzel);
+    let cx1 = 200 + kanyarEltolas(p1), cx2 = 200 + kanyarEltolas(p2);
+
+    ctx.lineWidth = 1.5 + p1 * 2.5; ctx.beginPath();
+    ctx.moveTo(cx1 - s1 / 6, y1); ctx.lineTo(cx2 - s2 / 6, y2);
+    ctx.moveTo(cx1 + s1 / 6, y1); ctx.lineTo(cx2 + s2 / 6, y2); ctx.stroke();
+  }
+
+  for (let i = 0; i < 14; i++) {
+    let p = Math.pow((i + utOffset) / 14, 1.25);
+    let y = horizontY + p * utMagassag;
+    let s = utFentSzel + p * (utLentSzel - utFentSzel);
+    let cx = 200 + kanyarEltolas(p);
+    let oszlopMag = 4 + p * 12, eltolas = 4 + p * 10;
+
+    ctx.fillStyle = ejjel ? "#566573" : "#7f8c8d";
+    ctx.fillRect(cx - s / 2 - eltolas - 2, y - oszlopMag, 3, oszlopMag);
+    ctx.fillRect(cx + s / 2 + eltolas - 1, y - oszlopMag, 3, oszlopMag);
+
+    if (ejjel) {
+      ctx.fillStyle = "#ff3333"; ctx.fillRect(cx - s / 2 - eltolas - 1, y - oszlopMag * 0.8, 2, 2);
+      ctx.fillStyle = "#ffffff"; ctx.fillRect(cx + s / 2 + eltolas, y - oszlopMag * 0.8, 2, 2);
+    }
+
+    if (i % 4 === 0) {
+      let lampaMag = 24 + p * 85;
+      let karHossz = 6 + p * 22;
+      let vastagsag = 1.5 + p * 3.5;
+
+      let balOszlopX = cx - s / 2 - eltolas - 4;
+      let jobbOszlopX = cx + s / 2 + eltolas + 4;
+      let fejY = y - lampaMag;
+      let balFejX = balOszlopX + karHossz;
+      let jobbFejX = jobbOszlopX - karHossz;
+
+      ctx.strokeStyle = ejjel ? "#4a5568" : "#95a5a6";
+      ctx.lineWidth = vastagsag;
+      ctx.beginPath();
+      ctx.moveTo(balOszlopX, y); ctx.lineTo(balOszlopX, fejY); ctx.lineTo(balFejX, fejY);
+      ctx.moveTo(jobbOszlopX, y); ctx.lineTo(jobbOszlopX, fejY); ctx.lineTo(jobbFejX, fejY);
+      ctx.stroke();
+
+      let buraSzel = 3 + p * 7;
+      let buraMag = 1.5 + p * 3.5;
+      ctx.fillStyle = ejjel ? "#ffeaa7" : "#bdc3c7";
+      ctx.fillRect(balFejX - buraSzel / 2, fejY - buraMag / 2, buraSzel, buraMag);
+      ctx.fillRect(jobbFejX - buraSzel / 2, fejY - buraMag / 2, buraSzel, buraMag);
+
+      if (ejjel) {
+        let fenySugar = 12 + p * 46;
+        ctx.fillStyle = "rgba(255, 220, 120, 0.14)";
+        ctx.beginPath();
+        ctx.moveTo(balFejX - buraSzel * 0.4, fejY);
+        ctx.lineTo(balFejX - fenySugar * 0.65, y);
+        ctx.lineTo(balFejX + fenySugar * 1.15, y);
+        ctx.lineTo(balFejX + buraSzel * 0.4, fejY);
+        ctx.fill();
+
+        ctx.beginPath();
+        ctx.moveTo(jobbFejX - buraSzel * 0.4, fejY);
+        ctx.lineTo(jobbFejX - fenySugar * 1.15, y);
+        ctx.lineTo(jobbFejX + fenySugar * 0.65, y);
+        ctx.lineTo(jobbFejX + buraSzel * 0.4, fejY);
+        ctx.fill();
+
+        ctx.fillStyle = "#fff9e6";
+        ctx.beginPath();
+        ctx.arc(balFejX, fejY + 1, 1.2 + p * 2.5, 0, Math.PI * 2);
+        ctx.arc(jobbFejX, fejY + 1, 1.2 + p * 2.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+  }
+}
+function fenyszoroCsovaRajzol(x, orrY, szel, mag, tavolsagSzorzo, fenyeroseg) {
+  let vegY = orrY - mag * tavolsagSzorzo;
+  let kozepY = orrY - mag * (tavolsagSzorzo * 0.52);
+
+  ctx.fillStyle = `rgba(255, 255, 210, ${(fenyeroseg * 0.35).toFixed(2)})`;
+  ctx.beginPath();
+  ctx.moveTo(x - szel * 0.36, orrY);
+  ctx.lineTo(x - szel * 1.05, vegY);
+  ctx.lineTo(x + szel * 1.05, vegY);
+  ctx.lineTo(x + szel * 0.36, orrY);
+  ctx.fill();
+
+  ctx.fillStyle = `rgba(255, 255, 230, ${(fenyeroseg * 0.55).toFixed(2)})`;
+  ctx.beginPath();
+  ctx.moveTo(x - szel * 0.34, orrY);
+  ctx.lineTo(x - szel * 0.72, kozepY);
+  ctx.lineTo(x + szel * 0.72, kozepY);
+  ctx.lineTo(x + szel * 0.34, orrY);
+  ctx.fill();
+}
+
+function golfGTDRajzol(x, y, szel, mag, szog, ezustE) {
+  let ejjel = ejszakaE();
+  ctx.save(); ctx.translate(x, y - mag * 0.5); ctx.rotate(szog);
+
+  if (ejjel && (!jatekVege || ezustE)) {
+    let tav = ezustE ? 2.5 : 3.3;
+    let ero = ezustE ? 0.30 : 0.44;
+    fenyszoroCsovaRajzol(0, -mag * 0.4, szel, mag, tav, ero);
+  }
+
+  if (szog === 0) {
+    ctx.fillStyle = "rgba(0,0,0,0.45)";
+    ctx.fillRect(-szel * 0.56, mag * 0.4, szel * 1.12, mag * 0.16);
+  }
+  ctx.fillStyle = "#080808";
+  ctx.fillRect(-szel * 0.52, mag * 0.14, szel * 0.18, mag * 0.36);
+  ctx.fillRect(szel * 0.34, mag * 0.14, szel * 0.18, mag * 0.36);
+
+  ctx.fillStyle = "#1c1c1c"; ctx.fillRect(-szel * 0.46, mag * 0.22, szel * 0.92, mag * 0.14);
+  ctx.fillStyle = "#d0d3d4"; ctx.beginPath();
+  ctx.arc(-szel * 0.34, mag * 0.29, szel * 0.045, 0, Math.PI * 2);
+  ctx.arc(-szel * 0.24, mag * 0.29, szel * 0.045, 0, Math.PI * 2); ctx.fill();
+
+  ctx.fillStyle = ezustE ? "#bdc3c7" : "#111111";
+  ctx.fillRect(-szel * 0.49, -mag * 0.15, szel * 0.98, mag * 0.42);
+  ctx.beginPath();
+  ctx.moveTo(-szel * 0.48, -mag * 0.15); ctx.lineTo(-szel * 0.38, -mag * 0.52);
+  ctx.lineTo(szel * 0.38, -mag * 0.52); ctx.lineTo(szel * 0.48, -mag * 0.15); ctx.fill();
+
+  ctx.fillStyle = ezustE ? "#2c3e50" : "#000000";
+  ctx.fillRect(-szel * 0.4, -mag * 0.55, szel * 0.8, mag * 0.05);
+  if (!ezustE && fekNyom && !jatekVege) {
+    ctx.fillStyle = "#ff4d4d";
+    ctx.fillRect(-szel * 0.28, -mag * 0.535, szel * 0.56, mag * 0.035);
+  } else {
+    ctx.fillStyle = "#800000"; ctx.fillRect(-szel * 0.15, -mag * 0.53, szel * 0.3, mag * 0.025);
+  }
+
+  ctx.fillStyle = "#2c3e50"; ctx.beginPath();
+  ctx.moveTo(-szel * 0.38, -mag * 0.18); ctx.lineTo(-szel * 0.32, -mag * 0.46);
+  ctx.lineTo(szel * 0.32, -mag * 0.46); ctx.lineTo(szel * 0.38, -mag * 0.18); ctx.fill();
+
+  let fekez = (!ezustE && fekNyom && !jatekVege);
+  ctx.fillStyle = fekez ? "#ff3333" : (ejjel ? "#e60000" : "#b30000");
+  ctx.fillRect(-szel * 0.46, -mag * 0.10, szel * 0.24, mag * 0.13);
+  ctx.fillRect(szel * 0.22, -mag * 0.10, szel * 0.24, mag * 0.13);
+  
+  ctx.fillStyle = fekez ? "#ffffff" : "#ffcccc";
+  ctx.fillRect(-szel * 0.43, -mag * 0.04, szel * 0.18, mag * 0.03);
+  ctx.fillRect(szel * 0.25, -mag * 0.04, szel * 0.18, mag * 0.03);
+
+  ctx.strokeStyle = ezustE ? "#2c3e50" : "#ecf0f1";
+  ctx.lineWidth = Math.max(1, szel * 0.02); ctx.beginPath();
+  ctx.arc(0, -mag * 0.05, szel * 0.06, 0, Math.PI * 2); ctx.stroke();
+
+  if (szel > 45) {
+    ctx.fillStyle = ezustE ? "#2c3e50" : "#bdc3c7";
+    ctx.font = "bold " + Math.round(szel * 0.09) + "px Arial";
+    ctx.fillText("GTD", -szel * 0.10, mag * 0.08);
+  }
+
+  ctx.fillStyle = "#ffffff"; ctx.fillRect(-szel * 0.16, mag * 0.14, szel * 0.32, mag * 0.10);
+  ctx.fillStyle = "#003399"; ctx.fillRect(-szel * 0.16, mag * 0.14, szel * 0.04, mag * 0.10);
+  ctx.restore();
+}
+function suzukiRajzol(x, y, szel, mag, szin, tipus) {
+  let ejjel = ejszakaE();
+
+  if (ejjel) {
+    fenyszoroCsovaRajzol(x, y - mag * 0.85, szel, mag, 2.2, 0.28);
+  }
+
+  ctx.fillStyle = "rgba(0,0,0,0.4)";
+  ctx.fillRect(x - szel * 0.54, y - mag * 0.1, szel * 1.08, mag * 0.15);
+
+  if (tipus === "swift") {
+    ctx.fillStyle = "#111";
+    ctx.fillRect(x - szel * 0.50, y - mag * 0.34, szel * 0.16, mag * 0.34);
+    ctx.fillRect(x + szel * 0.34, y - mag * 0.34, szel * 0.16, mag * 0.34);
+
+    ctx.fillStyle = szin;
+    ctx.fillRect(x - szel * 0.48, y - mag * 0.62, szel * 0.96, mag * 0.48);
+    ctx.beginPath();
+    ctx.moveTo(x - szel * 0.46, y - mag * 0.62); ctx.lineTo(x - szel * 0.35, y - mag * 0.94);
+    ctx.lineTo(x + szel * 0.35, y - mag * 0.94); ctx.lineTo(x + szel * 0.46, y - mag * 0.62); ctx.fill();
+
+    ctx.fillStyle = "#2c3e50"; ctx.fillRect(x - szel * 0.32, y - mag * 0.88, szel * 0.64, mag * 0.24);
+
+    ctx.fillStyle = ejjel ? "#ff3333" : "#e60000";
+    ctx.fillRect(x - szel * 0.46, y - mag * 0.66, szel * 0.15, mag * 0.24);
+    ctx.fillRect(x + szel * 0.31, y - mag * 0.66, szel * 0.15, mag * 0.24);
+  } else {
+    let iSzel = szel * 0.88, iMag = mag * 1.12;
+    ctx.fillStyle = "#111";
+    ctx.fillRect(x - iSzel * 0.48, y - iMag * 0.32, iSzel * 0.16, iMag * 0.32);
+    ctx.fillRect(x + iSzel * 0.32, y - iMag * 0.32, iSzel * 0.16, iMag * 0.32);
+
+    ctx.fillStyle = szin;
+    ctx.fillRect(x - iSzel * 0.46, y - iMag * 0.62, iSzel * 0.92, iMag * 0.48);
+    ctx.beginPath();
+    ctx.moveTo(x - iSzel * 0.45, y - iMag * 0.62); ctx.lineTo(x - iSzel * 0.38, y - iMag * 0.98);
+    ctx.lineTo(x + iSzel * 0.38, y - iMag * 0.98); ctx.lineTo(x + iSzel * 0.45, y - iMag * 0.62); ctx.fill();
+
+    ctx.fillStyle = "#1c1c1c"; ctx.fillRect(x - iSzel * 0.36, y - iMag * 0.30, iSzel * 0.72, iMag * 0.14);
+    ctx.fillStyle = "#2c3e50"; ctx.fillRect(x - iSzel * 0.33, y - iMag * 0.90, iSzel * 0.66, iMag * 0.25);
+
+    ctx.fillStyle = ejjel ? "#ff3333" : "#ff1a1a";
+    ctx.fillRect(x - iSzel * 0.44, y - iMag * 0.62, iSzel * 0.18, iMag * 0.18);
+    ctx.fillRect(x + iSzel * 0.26, y - iMag * 0.62, iSzel * 0.18, iMag * 0.18);
+  }
+
+  ctx.fillStyle = "#ffffff";
+  ctx.fillRect(x - szel * 0.14, y - mag * 0.32, szel * 0.28, mag * 0.09);
+}
+
+function ellenfelKirajzol(a, p) {
+  let aktUt = utFentSzel + p * (utLentSzel - utFentSzel);
+  let utKozepX = 200 + kanyarEltolas(p);
+  let x = utKozepX + a.savX * (aktUt / 2);
+  let y = horizontY + p * utMagassag;
+  let szel = 22 + p * 70;
+  let mag = 16 + p * 52;
+
+  if (a.tipus === "gtd") golfGTDRajzol(x, y, szel, mag, 0, true);
+  else suzukiRajzol(x, y, szel, mag, a.szin, a.tipus);
+}
+
+function koromEsLangKezeles(jx, jy) {
+  if (gazNyom && !jatekVege) {
+    for (let k = 0; k < 4; k++) {
+      koromFelhok.push({
+        x: jx - 29 + (Math.random() - 0.5) * 14, y: jy - 15 + (Math.random() - 0.5) * 6,
+        vx: (Math.random() - 0.5) * 2.5, vy: 2 + Math.random() * 3.5, meret: 10 + Math.random() * 14, elet: 0.95
+      });
+    }
+  }
+  for (let i = 0; i < koromFelhok.length; i++) {
+    let f = koromFelhok[i];
+    f.x += f.vx; f.y += f.vy; f.meret += 0.9; f.elet -= 0.025;
+    if (f.elet > 0) {
+      ctx.globalAlpha = f.elet; ctx.fillStyle = "#0a0a0a";
+      ctx.beginPath(); ctx.arc(f.x, f.y, f.meret, 0, 7); ctx.fill(); ctx.globalAlpha = 1;
+    } else koromFelhok.splice(i--, 1);
+  }
+
+  for (let i = 0; i < langok.length; i++) {
+    let l = langok[i];
+    l.y += 1.5; l.meret *= 0.88; l.elet -= 0.14;
+    if (l.elet > 0) {
+      ctx.globalAlpha = l.elet;
+      ctx.fillStyle = l.elet > 0.6 ? "#00ccff" : "#ff6600";
+      ctx.beginPath(); ctx.arc(l.x, l.y, l.meret, 0, 7); ctx.fill();
+      ctx.globalAlpha = 1;
+    } else langok.splice(i--, 1);
+  }
+}
+
+function ujHullamGeneralas() {
+  let valaszthatoSzabad = [];
+  for (let s = 0; s < 3; s++) {
+    if (Math.abs(s - utolsoSzabadSav) <= 1) valaszthatoSzabad.push(s);
+  }
+  let szabad = valaszthatoSzabad[Math.floor(Math.random() * valaszthatoSzabad.length)];
+  utolsoSzabadSav = szabad;
+
+  let db = Math.random() < 0.75 ? 2 : 1;
+  let savok = [-0.66, 0, 0.66];
+  let suzukiSzinek = ["#e74c3c", "#3498db", "#ecf0f1", "#f39c12", "#2ecc71"];
+  let lerakott = 0;
+
+  for (let i = 0; i < 3; i++) {
+    if (i === szabad) continue;
+    if (db === 1 && lerakott >= 1) continue;
+
+    let r = Math.random();
+    let tipus = r < 0.38 ? "gtd" : (r < 0.70 ? "swift" : "ignis");
+    let szin = suzukiSzinek[Math.floor(Math.random() * suzukiSzinek.length)];
+
+    akadalyok.push({ savX: savok[i], z: 0.01, tipus: tipus, szin: szin });
+    lerakott++;
+  }
+}
+
+function jatekCiklus() {
+  let aktSeb = alapSebesseg;
+  if (gazNyom && !fekNyom) {
+    aktSeb = alapSebesseg * 1.55;
+    if (jatekosYOffset > -24) jatekosYOffset -= 1.8;
+  } else if (fekNyom && !gazNyom) {
+    aktSeb = alapSebesseg * 0.45;
+    if (jatekosYOffset < 10) jatekosYOffset += 1.5;
+  } else {
+    if (jatekosYOffset < 0) jatekosYOffset += 1.2;
+    if (jatekosYOffset > 0) jatekosYOffset -= 1.2;
+  }
+
+  if (!jatekVege) {
+    korPozicio = (korPozicio + aktSeb * 0.085) % 1;
+    let celKanyar = korpalyaKanyar(korPozicio);
+    aktKanyar += (celKanyar - aktKanyar) * 0.025;
+  }
+
+  const jx = 200 + jatekosX * 180, jy = 536 + jatekosYOffset;
+  hangFrissites(jx, jy);
+  let ejjel = ejszakaE();
+
+  if (jatekVege) {
+    karambolIdo++; ctx.save();
+    if (karambolIdo < 20) ctx.translate((Math.random() - 0.5) * 14, (Math.random() - 0.5) * 14);
+    kornyezetRajzol(0);
+
+    for (let i = 0; i < tajElemek.length; i++) tajElemRajzol(tajElemek[i], ejjel);
+    for (let i = 0; i < akadalyok.length; i++) {
+      let a = akadalyok[i];
+      ellenfelKirajzol(a, Math.pow(a.z, 1.25));
+    }
+
+    let szog = karambolIdo <= 45 ? (karambolIdo / 45) * Math.PI : Math.PI;
+    let emelkedes = karambolIdo <= 45 ? Math.sin((karambolIdo / 45) * Math.PI) * 85 : 0;
+    golfGTDRajzol(jx, jy - emelkedes, 92, 68, szog, false);
+
+    for (let r of robbanasok) {
+      r.x += r.vx; r.y += r.vy; r.vy += 0.15; r.elet -= 0.02;
+      if (r.elet > 0) {
+        ctx.globalAlpha = r.elet; ctx.fillStyle = r.szin;
+        ctx.beginPath(); ctx.arc(r.x, r.y, r.meret, 0, 7); ctx.fill(); ctx.globalAlpha = 1;
+      }
+    }
+    eovEsMinimapRajzol(ejjel);
+    ctx.restore();
+
+    if (karambolIdo > 40) {
+      ctx.fillStyle = "rgba(0,0,0,0.6)"; ctx.fillRect(0, 230, 400, 85);
+      ctx.fillStyle = "#ff4757"; ctx.font = "bold 34px Arial"; ctx.fillText("TOTÁLKÁR!", 105, 283);
+      document.getElementById("ujraGomb").style.display = "inline-block";
+    }
+    if (karambolIdo < 70) requestAnimationFrame(jatekCiklus);
+    return;
+  }
+
+  if (balraNyom && jatekosX > -0.75) jatekosX -= 0.045;
+  if (jobbraNyom && jatekosX < 0.75) jatekosX += 0.045;
+
+  kornyezetRajzol(aktSeb);
+
+  tajSzamlalo += aktSeb;
+  if (tajSzamlalo >= 0.24) {
+    tajSzamlalo = 0;
+    tajElemKeszit();
+  }
+  for (let i = 0; i < tajElemek.length; i++) {
+    let t = tajElemek[i];
+    t.z += aktSeb;
+    tajElemRajzol(t, ejjel);
+    if (t.z > 1.1) tajElemek.splice(i--, 1);
+  }
+
+  tavolsagSzamlalo += aktSeb;
+  if (tavolsagSzamlalo >= 0.58) {
+    tavolsagSzamlalo = 0;
+    ujHullamGeneralas();
+  }
+
+  let utkozesZMin = 0.90 + (jatekosYOffset * 0.0016);
+  let utkozesZMax = 0.96 + (jatekosYOffset * 0.0016);
+
+  for (let i = 0; i < akadalyok.length; i++) {
+    let a = akadalyok[i];
+    a.z += aktSeb;
+    ellenfelKirajzol(a, Math.pow(a.z, 1.25));
+
+    if (a.z > utkozesZMin && a.z < utkozesZMax && Math.abs(jatekosX - a.savX) < 0.46) {
+      jatekVege = true; robbanasHang();
+      for (let k = 0; k < 45; k++) {
+        robbanasok.push({
+          x: jx, y: jy - 35, vx: (Math.random() - 0.5) * 12, vy: (Math.random() - 0.7) * 12,
+          meret: 5 + Math.random() * 14, szin: k % 3 === 0 ? "#ffd700" : (k % 3 === 1 ? "#ff4500" : "#222"), elet: 1
+        });
+      }
+      requestAnimationFrame(jatekCiklus); return;
+    }
+
+    if (a.z > 1.05) {
+      akadalyok.splice(i--, 1);
+      document.getElementById("pont").innerText = ++pontszam;
+      if (pontszam % 5 === 0) alapSebesseg += 0.0008;
+    }
+  }
+
+  golfGTDRajzol(jx, jy, 92, 68, 0, false);
+  koromEsLangKezeles(jx, jy);
+  eovEsMinimapRajzol(ejjel);
+  requestAnimationFrame(jatekCiklus);
+}
+
+ujJatek();
+</script>
+</body>
+</html>
