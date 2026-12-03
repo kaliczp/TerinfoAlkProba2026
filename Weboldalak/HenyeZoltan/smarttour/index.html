@@ -1,0 +1,86 @@
+
+<!DOCTYPE html>
+<html lang="hu">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SmartTour - Kirándulástervező</title>
+
+    <link rel="stylesheet" href="style.css">
+
+    <!-- Leaflet CSS -->
+    <link rel="stylesheet"
+    href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+
+</head>
+<body>
+
+    <header>
+        <h1>🌍 SmartTour</h1>
+        <p>Fedezd fel Magyarország legszebb helyeit!</p>
+    </header>
+
+    <main>
+        <section class="sidebar">
+
+            <h2>Kirándulóhelyek</h2>
+
+            <input
+                type="text"
+                id="search"
+                placeholder="Helyszín keresése..."
+            >
+
+            <div id="places">
+                <button onclick="showPlace(47.5072, 19.0456)">
+                    Budapest
+                </button>
+
+                <button onclick="showPlace(46.2530, 20.1414)">
+                    Szeged
+                </button>
+
+                <button onclick="showPlace(47.6875, 17.6504)">
+                    Győr
+                </button>
+
+                <button onclick="showPlace(46.9062, 17.8950)">
+                    Balatonfüred
+                </button>
+
+                <button onclick="showPlace(47.7981, 18.7356)">
+                    Esztergom
+                </button>
+            </div>
+
+            <hr>
+
+            <h3>Új helyszín hozzáadása</h3>
+            <p>Kattints a térképre egy új pont létrehozásához!</p>
+
+            <div id="info">
+                Válassz ki egy helyszínt a térképen!
+            </div>
+
+            <button class="reset" onclick="resetMap()">
+                Térkép visszaállítása
+            </button>
+
+        </section>
+
+        <section class="map-section">
+            <div id="map"></div>
+        </section>
+    </main>
+
+    <footer>
+        <p>SmartTour © 2026 | Készült Leaflet.js használatával</p>
+    </footer>
+
+    <!-- Leaflet JavaScript -->
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+    <script src="script.js"></script>
+
+</body>
+</html>
