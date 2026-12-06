@@ -37,8 +37,9 @@ function initMap() {
     document.getElementById("map"),
     {
       zoom: 13,
-      center: pozicio
-    }
+      center: pozicio,
+      mapTypeId: "satellite"
+	}
   );
 
 const marker = new google.maps.Marker({
