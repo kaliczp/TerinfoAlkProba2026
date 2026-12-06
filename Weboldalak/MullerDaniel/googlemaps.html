@@ -46,6 +46,22 @@ const marker = new google.maps.Marker({
   map: map,
   icon: "https://maps.google.com/mapfiles/kml/shapes/homegardenbusiness.png"
 });
+const tanyaTerulet = new google.maps.Polygon({
+    paths: [
+        { lat: 47.5374722, lng: 18.5960105 },
+        { lat: 47.5370521, lng: 18.5923091 },
+        { lat: 47.5370521, lng: 18.5923091 },
+        { lat: 47.5350457, lng: 18.5922983 },
+        { lat: 47.5365958, lng: 18.5959139 },
+   ],
+    strokeColor: "#FF0000",
+    strokeOpacity: 0.8,
+    strokeWeight: 2,
+    fillColor: "#FF0000",
+    fillOpacity: 0.25
+});
+
+tanyaTerulet.setMap(map);
 
 const infoWindow = new google.maps.InfoWindow({
   content: `
