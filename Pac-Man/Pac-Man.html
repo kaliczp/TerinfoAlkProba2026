@@ -1,0 +1,417 @@
+
+
+<!DOCTYPE html>
+<html lang="hu">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Pac-Man</title>
+<style>
+  body {
+    margin: 0;
+    background: #080818;
+    color: white;
+    font-family: Arial, sans-serif;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+  }
+
+  h1 {
+    color: #ffdf00;
+    margin: 15px 0;
+  }
+
+  .info {
+    display: flex;
+    gap: 30px;
+    margin-bottom: 12px;
+    font-size: 18px;
+  }
+
+  canvas {
+    width: min(560px, 96vw);
+    height: auto;
+    background: #000;
+    border: 3px solid #2525ff;
+  }
+
+  button {
+    margin: 15px;
+    padding: 10px 24px;
+    font-size: 16px;
+    cursor: pointer;
+  }
+</style>
+</head>
+<body>
+
+<h1>PAC-MAN</h1>
+
+<div class="info">
+  <span>Pont: <b id="score">0</b></span>
+  <span>Élet: <b id="lives">3</b></span>
+</div>
+
+<canvas id="game" width="560" height="588"></canvas>
+<button onclick="newGame()">Új játék</button>
+
+<script>
+const canvas = document.getElementById("game");
+const ctx = canvas.getContext("2d");
+
+const tile = 28;
+
+const map = [
+"####################",
+"#........##........#",
+"#.##.###.##.###.##.#",
+"#..................#",
+"#.##.#.######.#.##.#",
+"#....#...##...#....#",
+"####.###.##.###.####",
+"####.#........#.####",
+"####.#.##  ##.#.####",
+"..... .#GG# . .....",
+"####.#.####.#.####",
+"####.#......#.####",
+"####.###.##.###.####",
+"#..................#",
+"#.##.###.##.###.##.#",
+"#..#.....##.....#..#",
+"##.#.#.######.#.#.##",
+"#....#...##...#....#",
+"#.######.##.######.#",
+"#..................#",
+"####################"
+];
+
+const rows = map.length;
+const cols = map[0].length;
+
+const bonusPositions = [
+  {x: 1, y: 1},
+  {x: 18, y: 1},
+  {x: 1, y: 19},
+  {x: 18, y: 19},
+  {x: 9, y: 3},
+  {x: 10, y: 13}
+];
+
+let walls = [];
+let dots = [];
+let bonuses = [];
+let player;
+let ghosts = [];
+let score = 0;
+let lives = 3;
+let gameOver = false;
+let won = false;
+let lastTime = 0;
+let playerTimer = 0;
+let ghostTimer = 0;
+let mouth = 0;
+let mouthDirection = 1;
+
+const PLAYER_INTERVAL = 180;
+const GHOST_INTERVAL = 300;
+
+function resetLevel() {
+  walls = [];
+  dots = [];
+
+  for (let y = 0; y < rows; y++) {
+    for (let x = 0; x < cols; x++) {
+      const cell = map[y][x];
+
+      if (cell === "#") walls.push({x, y});
+      if (cell === ".") dots.push({x, y});
+    }
+  }
+
+  bonuses = bonusPositions.map(p => ({x: p.x, y: p.y}));
+
+  player = {
+    x: 9,
+    y: 13,
+    dx: 0,
+    dy: 0,
+    nextDx: 0,
+    nextDy: 0
+  };
+
+  ghosts = [
+    {x: 8, y: 9, color: "#ff3030"},
+    {x: 10, y: 9, color: "#00ffff"}
+  ];
+}
+
+function wallAt(x, y) {
+  return x < 0 || x >= cols || y < 0 || y >= rows ||
+    walls.some(w => w.x === x && w.y === y);
+}
+
+function drawMap() {
+  ctx.fillStyle = "#000";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+  walls.forEach(w => {
+    ctx.fillStyle = "#1717d9";
+    ctx.fillRect(w.x * tile, w.y * tile, tile, tile);
+    ctx.strokeStyle = "#5555ff";
+    ctx.strokeRect(w.x * tile + 2, w.y * tile + 2, tile - 4, tile - 4);
+  });
+
+  dots.forEach(d => {
+    ctx.beginPath();
+    ctx.arc(
+      d.x * tile + tile / 2,
+      d.y * tile + tile / 2,
+      3,
+      0,
+      Math.PI * 2
+    );
+    ctx.fillStyle = "#ffe6b0";
+    ctx.fill();
+  });
+
+  bonuses.forEach(b => {
+    ctx.fillStyle = "#00ff66";
+    ctx.font = "bold 22px Arial";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText("+", b.x * tile + tile / 2, b.y * tile + tile / 2);
+  });
+}
+
+function drawPlayer() {
+  const x = player.x * tile + tile / 2;
+  const y = player.y * tile + tile / 2;
+
+  let angle = 0;
+  if (player.dx === -1) angle = Math.PI;
+  if (player.dy === -1) angle = -Math.PI / 2;
+  if (player.dy === 1) angle = Math.PI / 2;
+
+  ctx.beginPath();
+  ctx.moveTo(x, y);
+  ctx.arc(x, y, 11, angle + mouth, angle + Math.PI * 2 - mouth);
+  ctx.closePath();
+  ctx.fillStyle = "#ffdf00";
+  ctx.fill();
+}
+
+function drawGhost(g) {
+  const x = g.x * tile + tile / 2;
+  const y = g.y * tile + tile / 2;
+
+  ctx.fillStyle = g.color;
+  ctx.beginPath();
+  ctx.arc(x, y - 2, 11, Math.PI, 0);
+  ctx.lineTo(x + 11, y + 10);
+  ctx.lineTo(x + 5, y + 6);
+  ctx.lineTo(x, y + 10);
+  ctx.lineTo(x - 5, y + 6);
+  ctx.lineTo(x - 11, y + 10);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.fillStyle = "white";
+  ctx.beginPath();
+  ctx.arc(x - 4, y - 2, 3, 0, Math.PI * 2);
+  ctx.arc(x + 4, y - 2, 3, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.fillStyle = "#111";
+  ctx.beginPath();
+  ctx.arc(x - 4, y - 2, 1.5, 0, Math.PI * 2);
+  ctx.arc(x + 4, y - 2, 1.5, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+function movePlayer() {
+  if (wallAt(player.x + player.nextDx, player.y + player.nextDy)) {
+    // Ha az új irány falba ütközne, megtartjuk a jelenlegi irányt.
+  } else {
+    player.dx = player.nextDx;
+    player.dy = player.nextDy;
+  }
+
+  const nx = player.x + player.dx;
+  const ny = player.y + player.dy;
+
+  if (!wallAt(nx, ny)) {
+    player.x = nx;
+    player.y = ny;
+  } else {
+    player.dx = 0;
+    player.dy = 0;
+  }
+
+  const index = dots.findIndex(
+    d => d.x === player.x && d.y === player.y
+  );
+
+  if (index !== -1) {
+    dots.splice(index, 1);
+    score += 10;
+  }
+
+  const bonusIndex = bonuses.findIndex(
+    b => b.x === player.x && b.y === player.y
+  );
+
+  if (bonusIndex !== -1) {
+    bonuses.splice(bonusIndex, 1);
+    score += 50;
+  }
+
+  document.getElementById("score").textContent = score;
+
+  if (dots.length === 0 && bonuses.length === 0) {
+    won = true;
+    gameOver = true;
+  }
+}
+
+function moveGhosts() {
+  ghosts.forEach(g => {
+    const choices = [
+      {dx: 1, dy: 0},
+      {dx: -1, dy: 0},
+      {dx: 0, dy: 1},
+      {dx: 0, dy: -1}
+    ].filter(d => !wallAt(g.x + d.dx, g.y + d.dy));
+
+    if (choices.length) {
+      choices.sort((a, b) => {
+        const da = Math.abs(g.x + a.dx - player.x) +
+                   Math.abs(g.y + a.dy - player.y);
+        const db = Math.abs(g.x + b.dx - player.x) +
+                   Math.abs(g.y + b.dy - player.y);
+        return da - db;
+      });
+
+      const choice = Math.random() < 0.75
+        ? choices[0]
+        : choices[Math.floor(Math.random() * choices.length)];
+
+      g.x += choice.dx;
+      g.y += choice.dy;
+    }
+  });
+}
+
+function checkCollision() {
+  for (const g of ghosts) {
+    if (g.x === player.x && g.y === player.y) {
+      lives--;
+      document.getElementById("lives").textContent = lives;
+
+      if (lives <= 0) {
+        gameOver = true;
+        won = false;
+      } else {
+        player.x = 9;
+        player.y = 13;
+        player.dx = 0;
+        player.dy = 0;
+        player.nextDx = 0;
+        player.nextDy = 0;
+
+        ghosts = [
+          {x: 8, y: 9, color: "#ff3030"},
+          {x: 10, y: 9, color: "#00ffff"}
+        ];
+      }
+      break;
+    }
+  }
+}
+
+function draw() {
+  drawMap();
+  drawPlayer();
+  ghosts.forEach(drawGhost);
+
+  if (gameOver) {
+    ctx.fillStyle = "rgba(0,0,0,0.8)";
+    ctx.fillRect(0, 244, canvas.width, 100);
+
+    ctx.fillStyle = won ? "#ffe000" : "#ff4444";
+    ctx.font = "bold 30px Arial";
+    ctx.textAlign = "center";
+    ctx.fillText(won ? "NYERTÉL!" : "JÁTÉK VÉGE", 280, 305);
+  }
+}
+
+function loop(timestamp) {
+  if (!lastTime) lastTime = timestamp;
+
+  const delta = Math.min(timestamp - lastTime, 100);
+  lastTime = timestamp;
+
+  if (!gameOver) {
+    playerTimer += delta;
+    ghostTimer += delta;
+
+    if (playerTimer >= PLAYER_INTERVAL) {
+      playerTimer = 0;
+      movePlayer();
+
+      mouth += 0.12 * mouthDirection;
+      if (mouth > 0.35 || mouth < 0.02) {
+        mouthDirection *= -1;
+      }
+    }
+
+    if (ghostTimer >= GHOST_INTERVAL) {
+      ghostTimer = 0;
+      moveGhosts();
+    }
+
+    checkCollision();
+  }
+
+  draw();
+  requestAnimationFrame(loop);
+}
+
+function newGame() {
+  score = 0;
+  lives = 3;
+  gameOver = false;
+  won = false;
+  playerTimer = 0;
+  ghostTimer = 0;
+  lastTime = 0;
+  mouth = 0;
+  mouthDirection = 1;
+
+  document.getElementById("score").textContent = score;
+  document.getElementById("lives").textContent = lives;
+
+  resetLevel();
+}
+
+document.addEventListener("keydown", e => {
+  const keys = {
+    ArrowUp: [0, -1],
+    ArrowDown: [0, 1],
+    ArrowLeft: [-1, 0],
+    ArrowRight: [1, 0]
+  };
+
+  if (keys[e.key]) {
+    e.preventDefault();
+    player.nextDx = keys[e.key][0];
+    player.nextDy = keys[e.key][1];
+  }
+});
+
+newGame();
+requestAnimationFrame(loop);
+</script>
+
+</body>
+</html>
