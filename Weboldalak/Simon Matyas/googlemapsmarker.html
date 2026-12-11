@@ -26,22 +26,59 @@
     src="https://maps.googleapis.com/maps/api/js?key=AIzaSyDKFOzFkFjPTfU7CYOUxWaKaqoXF-WXz9c&libraries=maps,marker"
     defer
   ></script>
-  <script>
+<script>
     window.addEventListener("load", async () => {
-      const { InfoWindow } = await google.maps.importLibrary("maps");
+      const { InfoWindow, Polygon } = await google.maps.importLibrary("maps");
       await customElements.whenDefined("gmp-map");
 
       const map = document.querySelector("gmp-map");
       const marker = document.querySelector("gmp-advanced-marker");
 
-      // A headerDisabled: true eltünteti az X gombot és a felső fejlécet
+      map.zoom = 13;
+
+      // Meglévő Nyalka felirat
       const infoWindow = new InfoWindow({
         content: "<strong>Nyalka</strong>",
         headerDisabled: true
       });
+      infoWindow.open({ anchor: marker, map: map.innerMap });
 
-      infoWindow.open({
-        anchor: marker,
+      // Létrehozunk egy másolható dobozt a térkép alá a koordinátáknak
+      const koordinataLista = document.createElement("pre");
+      koordinataLista.style.cssText = "background: #f4f4f4; padding: 12px; border-radius: 8px; width: 80%; font-size: 14px;";
+      koordinataLista.textContent = "// Kattints a térképre a terület sarkainak kijelöléséhez:\n";
+      document.body.append(koordinataLista);
+
+      // Kattintás figyelése a térképen
+      map.innerMap.addListener("click", (esemeny) => {
+        // 6 tizedesjegyre kerekítjük a koordinátákat
+        const lat = esemeny.latLng.lat().toFixed(6);
+        const lng = esemeny.latLng.lng().toFixed(6);
+
+        // Olyan formátumba rakjuk, ami azonnal bemásolható a tömbbe
+        const sor = `{ lat: ${lat}, lng: ${lng} },`;
+
+        // Kiírjuk a térkép alatti dobozba és a konzolba (F12) is
+        koordinataLista.textContent += "\n" + sor;
+        console.log(sor);
+      });
+
+      // A jelenlegi terület koordinátái (ide másold be az új sorokat)
+     const teruletKoordinatak = [
+		{ lat: 47.546500, lng: 17.806800 }, // Északnyugati sarok (falu központja felett)
+		{ lat: 47.546500, lng: 17.811200 }, // Északkeleti sarok
+		{ lat: 47.540200, lng: 17.810500 }, // Délkeleti sarok (a gombostű mellett)
+		{ lat: 47.540200, lng: 17.806500 }  // Délnyugati sarok
+	];
+
+      const kijeloltTerulet = new Polygon({
+        paths: teruletKoordinatak,
+        strokeColor: "#006400",
+        strokeOpacity: 0.9,
+        strokeWeight: 2,
+        fillColor: "#2e7d32",
+        fillOpacity: 0.35,
+        clickable: false, // Így a zöld területen belülre kattintva is kiírja a koordinátát
         map: map.innerMap
       });
     });
